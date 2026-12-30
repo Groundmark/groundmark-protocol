@@ -8,9 +8,11 @@
 | Editors | Elliot Noss (Groundmark), Mark Jeftovic (easyDNS) |
 | Basis | Groundmark Translation Map v1.1, 16 November 2026, which includes Elliot's D12 decision |
 | Replaces | The unsubmitted working texts now in `archive/` and, on submission of the IETF -01, `draft-noss-jeftovic-groundmark-core-00` and `draft-noss-jeftovic-groundmark-attestation-00` |
-| Status | Not yet reviewed by Mark. Items marked **Open** are not decided. Items marked `TODO(verify)` cite something not yet checked against its source. |
+| Status | Working draft under review. Items marked **Open** are not decided. Items marked `TODO(verify)` cite something not yet checked against its source. |
 
-This is the complete protocol text. The IETF Internet-Draft `draft-noss-jeftovic-groundmark-core-01` is a deliberately shorter document drawn from it; where the two differ, this document is the fuller statement and the -01 is the submitted record.
+> **D8 is pending (informative).** This draft still uses `_agentid` for agent keys (Sections 4, 5 and 16). The planned change leaves only IDSP discovery in agent DNS via `_idsp` and moves agent key distribution to the IDSP. A separate revision will specify that transition.
+
+This is the authoritative Groundmark working draft. The IETF Internet-Draft `draft-noss-jeftovic-groundmark-core-01` is a deliberately shorter document drawn from it; where the two differ, this document is the fuller statement and the -01 is the submitted record.
 
 ---
 
@@ -310,7 +312,7 @@ Groundmark profiles HTTP Message Signatures [RFC9421]. The signature base, `Sign
 
 The `keyid` parameter MUST be either:
 
-- the agent domain, lowercase, with no `#` suffix. The relying party retrieves `_agentid` at that domain and proceeds only if exactly one usable `request-signing` record is present and it has no `kid=`; or
+- the agent domain, lowercase, with no `#` suffix. The relying party retrieves `_agentid` at that domain and proceeds only if the RRset contains exactly one record and it is usable for `request-signing`. That record MAY carry a `kid=` to allow a staged transition (Section 16.1); or
 - the agent domain followed by `#` and a key identifier, for example `purchasing.acmecorp.example#k2`. The relying party selects the record whose `kid=` matches and whose purpose is `request-signing` or omitted. This form MUST be used when more than one `_agentid` record is published.
 
 A signature whose `keyid` does not resolve to exactly one usable record MUST be rejected.
@@ -503,9 +505,10 @@ An IDSP MUST NOT release a credential for an agent until it has observed, under 
 
 ### 7.7. Fetch Hardening
 
-Relying parties fetch references and status lists from server-side infrastructure, and an untrusted agent supplies the reference. A conforming relying party MUST apply this hardened fetch profile to reference and status-list retrieval:
+A relying party MUST apply the following safeguards when fetching a credential reference, a status list or a `did:web` document (including through a resolver):
 
 - fetch a reference only after the host check of Section 6.1.3;
+- before any DID lookup, enforce the issuer and key identifier checks in Section 10.2;
 - accept only `https` URLs; reject userinfo, fragments, invalid or ambiguous host syntax, and non-default ports unless a deployment profile permits a port;
 - send no cookies, authorization headers, client certificates, proxy credentials or ambient application headers (other than the gated-mode signature of Section 7.2);
 - send `Accept-Encoding: identity` or enforce a decompressed-size limit;
@@ -526,7 +529,7 @@ Web Bot Auth discusses request forgery risk in its security considerations (§6.
 
 A Groundmark credential is a W3C Verifiable Credential conforming to VCDM 2.0 [VCDM2], processed by type-specific rules: a Groundmark verifier compares `@context` and `type` as fixed strings and does not perform JSON-LD processing (VCDM 2.0 §6.3, `TODO(verify)` section number).
 
-**Mandatory form.** The credential is secured as an SD-JWT per VC-JOSE-COSE §3.2 [VC-JOSE-COSE] and RFC 9901 [RFC9901], served as `application/vc+sd-jwt` (VC-JOSE-COSE §6.1). A conforming verifier MUST accept this form. An SD-JWT that uses no disclosures is an ordinary signed JWT; credentials that need no selective disclosure pay nothing for it.
+**Mandatory form.** The credential is secured as an SD-JWT per VC-JOSE-COSE §3.2 [VC-JOSE-COSE] and RFC 9901 [RFC9901], served as `application/vc+sd-jwt` (VC-JOSE-COSE §6.1). A conforming verifier MUST accept this form. With zero disclosures, the compact serialization is `<issuer-signed JWT>~`. The final `~` MUST be present because this profile omits the Key Binding JWT ([RFC 9901 §4](https://www.rfc-editor.org/rfc/rfc9901.html#section-4)).
 
 **Optional form.** An IDSP MAY also serve the same credential secured with Data Integrity: `eddsa-jcs-2022` [VC-DI-EDDSA] for an Ed25519 IDSP, or `ecdsa-jcs-2019` [VC-DI-ECDSA] for an ES256 IDSP, by content negotiation (Section 7.1). It MUST NOT be the only form an IDSP serves. A verifier MAY ignore it.
 
@@ -759,9 +762,9 @@ Each verification method's fragment MUST equal the `kid=` of the matching `_agen
 
 The same keys MUST be published at `_agentid.<idsp-domain>` with `purpose=attestation-signing` (the shipped purpose name, kept for the credential-signing key) and `purpose=status-signing` respectively, in a DNSSEC-signed zone. A Groundmark verifier MUST:
 
-1. resolve the `did:web` document and select the verification method named by the JWS `kid`;
-2. retrieve `_agentid.<idsp-domain>` under Section 4.3 and select the record whose `kid=` equals the fragment and whose `purpose=` matches the use (credential or status);
-3. confirm that the two carry the same public key and algorithm. A mismatch, a missing record, or a DNSSEC failure MUST cause rejection.
+1. Before resolution, take `h` from the reference host validated in Section 6.1.3. Require the credential issuer to equal `did:web:<h>`. For both credential and status signatures, require the JWS `kid` to be that same DID followed by `#` and a single nonempty key identifier (Section 4.1.1). Reject a mismatch before any DID lookup. Fetch only `https://<h>/.well-known/did.json` under Section 7.7 and select the verification method named by the JWS `kid` within that document. Treat the fragment as a local selector and reject external key references.
+2. Retrieve `_agentid.<idsp-domain>` under Section 4.3 and select the record whose `kid=` equals the fragment and whose `purpose=` matches the use (credential or status).
+3. Confirm that the two carry the same public key and algorithm. A mismatch, a missing record, or a DNSSEC failure MUST cause rejection.
 
 `did:web` rests on the web PKI. The cross-check is what makes an IDSP key Groundmark-trustworthy: it must be authorized both by the IDSP's HTTPS origin and by its DNSSEC-signed zone.
 
@@ -975,11 +978,13 @@ Accreditation criteria; method-disclosure audit; level definitions; fail-open an
 
 ### 16.1. Agent Key Rotation
 
-1. If the current `_agentid` record has no `kid=`, republish it with one and wait one TTL.
-2. Publish the new key as a second record with a distinct `kid=`.
-3. Obtain reissued credentials naming the new key in `cnf` (Section 16.3).
-4. Sign with the new key, using the `<domain>#<kid>` form.
-5. After at least twice the TTL, remove the old record.
+For planned rotation, count each DNS wait from the time all authoritative servers serve the updated RRset. Use the maximum TTL of the previous RRset so that cached answers can expire.
+
+1. If the sole key has no `kid=`, add one without changing the key or its purpose. Continue signing with the bare domain for at least one previous TTL. Section 5.2 accepts that form with either cached version of the single record.
+2. Once the current key's identifier is visible in all unexpired versions, switch every signer to `<domain>#<current-kid>`. Before adding another record, wait until all requests signed with a bare domain have passed their acceptance window (Section 5).
+3. Publish the new key alongside the current key with a distinct `kid=`. Continue signing with the current key for at least one previous TTL. Obtain reissued credentials naming the new key in `cnf` (Section 16.3).
+4. Once both the DNS wait and reissuance are complete, switch signers to the new key, `<domain>#<new-kid>`, and its matching credentials.
+5. Keep both records for at least twice the two-record RRset's TTL after the last signer switches and until outstanding requests signed with the old key have expired. Then remove the old record.
 
 ### 16.2. Identity Reset
 

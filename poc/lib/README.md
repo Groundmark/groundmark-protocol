@@ -1,11 +1,9 @@
 # Groundmark verification library (`poc/lib`)
 
-Relying-party verifier for the Groundmark protocol. Given an HTTP request from an
-agent, it verifies the request per the **core draft** (Level 0) and — as later
-components land — evaluates attestations per the **companion draft**.
-
-The two Internet-Drafts in the repo root are the spec of record. Where this code
-and a draft disagree, the draft wins.
+The [Groundmark working draft](../../spec/groundmark-protocol.md) is the
+authoritative specification. This proof of concept implements earlier request
+authentication and attestation rules. The two Internet-Drafts in the repository
+root are historical references for that implementation.
 
 ## Runtime
 
